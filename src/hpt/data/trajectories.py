@@ -27,6 +27,14 @@ def read_manifest():
     return frame
 
 
+def verify_trajectory_archives(splits):
+    lock = json.loads((OUT / "lock.json").read_text())
+    for name in ("manifest.csv", *(split + ".npz" for split in sorted(set(splits)))):
+        if sha(OUT / name) != lock["files"][name]:
+            raise ValueError(f"Trajectory checksum mismatch: {name}")
+    return lock
+
+
 class LegacyCases:
     def plant(self, i):
         key = (int(self.d["slot"][i]), tuple(self.d["taps"][i]))
@@ -86,6 +94,13 @@ class Trajectory:
         with torch.inference_mode():
             self.ref = ref_net(tensor(self.d["past"].copy())).numpy()
 
+    @classmethod
+    def from_archive(cls, archive, key, slot, model, forecaster):
+        return cls(
+            archive[key + "_pv"], slot, archive[key + "_taps"],
+            archive[key + "_initial"], model, forecaster,
+        )
+
     def plant(self, i):
         slot = int(self.d["slot"][i])
         if slot not in self.plants:
@@ -97,10 +112,7 @@ class ExpandedTrainingSet:
     """Original training pool plus continuous extensions. Never opens validation or test archives."""
 
     def __init__(self):
-        lock = json.loads((OUT / "lock.json").read_text())
-        for name in ("manifest.csv", "train.npz"):
-            if sha(OUT / name) != lock["files"][name]:
-                raise ValueError(name)
+        lock = verify_trajectory_archives(["train"])
         if sha(RAW) != lock["legacy_sha"]:
             raise ValueError(RAW)
         self.legacy = study_data()
@@ -125,40 +137,20 @@ class ExpandedTrainingSet:
                     yield d, key, d.d["old"][key[0]].copy()
                 else:
                     r = self.rows.loc[key]
-                    data = Trajectory(
-                        z[key + "_pv"],
-                        int(r.slot),
-                        z[key + "_taps"],
-                        z[key + "_initial"],
-                        d.model,
-                        self.ref_net,
-                    )
+                    data = Trajectory.from_archive(z, key, int(r.slot), d.model, self.ref_net)
                     yield data, range(CYCLES), data.initial.copy()
 
 
 def evaluation_trajectories(split):
     if split not in ("validation", "test_may", "test_september"):
         raise ValueError(split)
-    lock = json.loads((OUT / "lock.json").read_text())
-    for name in ("manifest.csv", split + ".npz"):
-        if sha(OUT / name) != lock["files"][name]:
-            raise ValueError(name)
+    verify_trajectory_archives([split])
     frame = read_manifest()
     model = plant_model()
     ref = forecast_net()
     with np.load(OUT / (split + ".npz")) as z:
         for r in frame[frame.split == split].itertuples():
-            yield (
-                r,
-                Trajectory(
-                    z[r.id + "_pv"],
-                    r.slot,
-                    z[r.id + "_taps"],
-                    z[r.id + "_initial"],
-                    model,
-                    ref,
-                ),
-            )
+            yield r, Trajectory.from_archive(z, r.id, r.slot, model, ref)
 
 
 def inputs(data, i):

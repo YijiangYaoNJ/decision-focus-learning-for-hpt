@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
-from hpt.config import CHECKPOINTS, REFERENCE, SPEC
+from hpt.config import REFERENCE, SPEC
 from hpt.config import RUNS as WORK
 
 
@@ -41,21 +41,12 @@ def verify():
 def replay(args):
     import torch
 
-    from hpt.control.policy import networks
-    from hpt.evaluation.replay import evaluate
+    from hpt.evaluation.replay import evaluate, selected_networks
     from hpt.physics.ieee123 import plant_model
 
     torch.set_num_threads(1)
     name = f"{args.arm}_{args.seed}"
-    epoch = json.loads((REFERENCE / "selection.json").read_text())[name]
-    actor, fore = networks(args.seed, plant_model())
-    saved = torch.load(
-        CHECKPOINTS / "selected" / name / f"weights_{epoch}.pt",
-        map_location="cpu",
-        weights_only=True,
-    )
-    actor.load_state_dict(saved["actor"])
-    fore.load_state_dict(saved["fore"])
+    actor, fore, epoch = selected_networks(args.arm, args.seed, plant_model())
     size = "full" if args.windows is None else f"first_{args.windows}"
     output = WORK / "replay" / name / size
     output.mkdir(parents=True, exist_ok=True)
@@ -67,6 +58,46 @@ def replay(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
+    classic = subs.add_parser(
+        "baselines", help="Fit and replay the three IEEE123 model-based comparators"
+    )
+    classic.add_argument(
+        "--methods",
+        nargs="+",
+        choices=["ofo", "gain", "chance_opf"],
+        default=["ofo", "gain", "chance_opf"],
+    )
+    classic.add_argument(
+        "--splits",
+        nargs="+",
+        choices=["validation", "test_may", "test_september"],
+        default=["test_may", "test_september"],
+    )
+    classic.add_argument("--workers", type=int, default=1)
+    classic.add_argument(
+        "--cycles",
+        type=int,
+        default=SPEC["window_seconds"] // SPEC["coordination_seconds"],
+    )
+    classic.add_argument(
+        "--windows", type=int, help="Process the first N windows per split"
+    )
+    reference = subs.add_parser(
+        "baselines-joint", help="Replay the locked joint seeds on the baseline machine"
+    )
+    reference.add_argument("--workers", type=int, default=1)
+    report = subs.add_parser(
+        "baselines-report",
+        help="Pair full-length baseline windows with the published joint DFL",
+    )
+    report.add_argument(
+        "results",
+        type=Path,
+        help="Folder containing the three method folders (cycles_1080)",
+    )
+    report.add_argument(
+        "--joint-replays", type=Path, help="Same-machine joint_replay directory"
+    )
     subs.add_parser(
         "verify", help="Check artifacts and reproduce the archived metric tables on CPU"
     )
@@ -86,7 +117,19 @@ def main():
     )
     training.add_argument("--gpus", type=int, nargs="+", required=True)
     args = parser.parse_args()
-    if args.command == "verify":
+    if args.command == "baselines-joint":
+        from hpt.evaluation.classical import replay_joint
+
+        replay_joint(args)
+    elif args.command == "baselines-report":
+        from hpt.evaluation.baseline_report import report
+
+        report(args.results, args.joint_replays)
+    elif args.command == "baselines":
+        from hpt.evaluation.classical import main as compare
+
+        compare(args)
+    elif args.command == "verify":
         verify()
     elif args.command == "replay":
         if args.windows is not None and args.windows < 1:
