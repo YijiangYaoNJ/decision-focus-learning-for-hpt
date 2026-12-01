@@ -13,6 +13,15 @@ from hpt.config import TRAJECTORIES as DATA
 METRICS = ["kwh", "voltage_s", "vpeak", "overload_s", "opeak", "ms_p50", "ms_p95"]
 
 
+def september_block_means(daily):
+    """Resample three-day circular blocks from the 30 consecutive September dates."""
+    if len(daily) != 30 or not (np.diff(daily.index) == 1).all():
+        raise ValueError("Block intervals require 30 consecutive paired dates")
+    starts = np.random.default_rng(123).integers(0, 30, size=(10000, 10))
+    indices = ((starts[:, :, None] + np.arange(3)) % 30).reshape(-1, 30)
+    return daily.to_numpy()[indices].mean(axis=1)
+
+
 def main(output=None, source=REFERENCE):
     output = Path(output) if output is not None else RUNS / "tables"
     output.mkdir(parents=True, exist_ok=True)
@@ -84,15 +93,11 @@ def main(output=None, source=REFERENCE):
             seed_diffs.groupby(level="seed").mean().to_csv(
                 output / f"{split}_joint_minus_{comparator}_by_seed.csv"
             )
-            rng = np.random.default_rng(123)
             # Descriptive sampling interval on consecutive September dates.
             # Average over the same three seeds first; keep adjacent days together.
             samples = None
             if split == "test_september":
-                assert len(paired) == 30 and (np.diff(paired.index) == 1).all()
-                starts = rng.integers(0, 30, size=(10000, 10))
-                ids = ((starts[:, :, None] + np.arange(3)) % 30).reshape(-1, 30)
-                samples = paired.to_numpy()[ids].mean(axis=1)
+                samples = september_block_means(paired)
             for i, metric in enumerate(METRICS):
                 bounds = (
                     [None, None]

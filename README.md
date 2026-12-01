@@ -21,6 +21,7 @@ flowchart LR
 | Start here | Location |
 | --- | --- |
 | Configure the published experiment | [IEEE123 experiment JSON](configs/ieee123.json) |
+| Compare online feedback, optimized local gains and empirical chance-constrained AC-OPF with joint DFL | [Experimental protocol](docs/classical-baselines.md) · [same-machine results on 86 windows](results/classical_ieee123/README.md) |
 | Read the six functional modules and extension interfaces | [Architecture walkthrough](docs/architecture.md) · [source](src/hpt) |
 | Find inputs, models and outputs | [Data](data) · [selected checkpoints](checkpoints/selected) · [reference results](results/reference) |
 | Check the engineering migration against the original release | [Validation report](docs/migration.md) · [v0.1.0](https://github.com/YijiangYaoNJ/decision-focus-learning-for-hpt/tree/v0.1.0) |
