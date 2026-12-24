@@ -44,7 +44,9 @@ class TestControllerInterface(unittest.TestCase):
         feeder = Feeder()
         feeder.assert_reference = np.testing.assert_array_equal
         output = replay_window(
-            Window(), TwoBusController(), feeder, lambda h: h, lambda h: [-1.0]
+            Window(), TwoBusController(), feeder, lambda h: h, lambda h: [-1.0],
+            count_outcomes=True,
         )
         self.assertEqual(output["issued"], 2)
+        self.assertEqual(output["rejected"], 1)
         self.assertEqual(output["kwh"], 1 * 5 + 1 * 6 + 4 * 7)

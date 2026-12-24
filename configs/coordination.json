@@ -1,0 +1,60 @@
+{
+  "seeds": [
+    11,
+    23,
+    37,
+    53,
+    71
+  ],
+  "primary": 11,
+  "margin": 0.003,
+  "caps": [
+    33.83751493428913,
+    0.18973703863646588,
+    35.091995221027474,
+    0.0009707285341089
+  ],
+  "epochs": 50,
+  "lr": 0.0001,
+  "batch_size": 128,
+  "probes": [
+    0.04,
+    0.14,
+    0.32
+  ],
+  "weight": 0.0001,
+  "dual": [
+    0.2,
+    0.3,
+    0.4,
+    0.01
+  ],
+  "alpha": 0.99,
+  "seed_order": 61023,
+  "patience": 8,
+  "min_epochs": 10,
+  "feedback_size": 16,
+  "capacity_floor": 0.65,
+  "scenario_capacity": true,
+  "tail_weight": 1,
+  "risk_residual": true,
+  "interval_tail": 0.01,
+  "interval_weight": 0.001,
+  "probe_weight": 0.15,
+  "coordination": true,
+  "quantile": 0.95,
+  "quantile_weight": 0.01,
+  "teacher_weight": 1,
+  "teacher_radius": 0.18,
+  "teacher_energy": 0.001,
+  "teacher_steps": 3,
+  "boundary": {
+    "weight": 0.2,
+    "alpha": 1,
+    "sigma": 0.02,
+    "eta": 0.005,
+    "gamma": 0.005
+  },
+  "delta": 0.02,
+  "s6": true
+}

@@ -27,3 +27,40 @@ def forecast_net(path=CHECKPOINTS / "initial/init_11.pt"):
     net = Forecaster()
     net.load_state_dict(torch.load(path, weights_only=True, map_location="cpu")["fore"])
     return net.eval()
+
+
+class RampForecaster(nn.Module):
+    """Direct five-step residuals from ten observed ramps and current PV."""
+
+    def __init__(self, temporal):
+        super().__init__()
+        self.temporal = temporal
+        if temporal:
+            self.encoder = nn.Sequential(
+                nn.Conv1d(6, 24, 3),
+                nn.SiLU(),
+                nn.Conv1d(24, 24, 3, dilation=2),
+                nn.SiLU(),
+            )
+        self.readout = nn.Linear(102 if temporal else 66, 30)
+        nn.init.zeros_(self.readout.bias)
+
+    def encode(self, h):
+        ramps = 5 * h.diff(dim=1)
+        z = self.encoder(ramps.transpose(1, 2)) if self.temporal else ramps
+        return torch.cat((h[:, -1], z.flatten(1)), 1)
+
+    def point(self, h, encoded):
+        raw = self.readout(encoded)
+        return (h[:, -1:] + 0.35 * raw.tanh().view(-1, 5, 6)).clamp(0, 1)
+
+    def forward(self, h):
+        return self.point(h, self.encode(h))
+
+
+def build_pv(kind):
+    if kind == "mlp":
+        return Forecaster()
+    if kind not in ("linear", "tcn"):
+        raise ValueError(kind)
+    return RampForecaster(kind == "tcn")

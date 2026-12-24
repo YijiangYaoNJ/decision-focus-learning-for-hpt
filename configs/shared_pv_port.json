@@ -1,0 +1,11 @@
+{
+  "source": "https://doi.org/10.1016/j.ijepes.2024.110052",
+  "sites": [
+    "area18",
+    "area60",
+    "area300"
+  ],
+  "pv_kwp_per_site": 42.0,
+  "line_line_v": 480.0,
+  "neutral_to_phase_current_rating": 1.0
+}

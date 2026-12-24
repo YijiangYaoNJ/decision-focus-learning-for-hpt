@@ -1,16 +1,32 @@
 """Chronological closed-loop replay and validation checkpoint scoring."""
 
 import copy
+import json
 
 import numpy as np
 import pandas as pd
 import torch
 
-from hpt.config import SPEC
+from hpt.config import CHECKPOINTS, REFERENCE, SPEC
+from hpt.control.policy import networks
 from hpt.control.execution import IEEE123Feeder, NeuralController, issue
 from hpt.control.interfaces import Controller, Feeder
 from hpt.data.trajectories import evaluation_trajectories
 from hpt.forecasting.solar import forecast_net, tensor
+
+
+def selected_networks(arm, seed, model):
+    """Load the actor and forecaster selected together on validation."""
+    name = f"{arm}_{seed}"
+    epoch = json.loads((REFERENCE / "selection.json").read_text())[name]
+    actor, fore = networks(seed, model)
+    weights = torch.load(
+        CHECKPOINTS / "selected" / name / f"weights_{epoch}.pt",
+        map_location="cpu", weights_only=True,
+    )
+    actor.load_state_dict(weights["actor"])
+    fore.load_state_dict(weights["fore"])
+    return actor.eval(), fore.eval(), epoch
 
 
 def replay_window(
@@ -21,11 +37,14 @@ def replay_window(
     reference,
     *,
     observe=None,
+    cycles=None,
+    count_outcomes=False,
 ):
     last = trajectory.initial
     delays = []
-    energy = voltage_s = overload_s = peak = overload_peak = issued_count = 0
-    for i, history in enumerate(trajectory.d["past"]):
+    energy = voltage_s = overload_s = peak = overload_peak = 0
+    outcomes = dict(issued=0, rejected=0, solver_error=0, timeout=0)
+    for i, history in enumerate(trajectory.d["past"][:cycles]):
         frame = trajectory.plant(i)
         issued, status, delay, proposal = issue(
             controller, feeder, predict, reference, frame, last, history
@@ -36,7 +55,7 @@ def replay_window(
         if issued is not None:
             last = issued
         delays.append(delay * 1000)
-        issued_count += status == "issued"
+        outcomes[status] += 1
         energy += metrics["kwh"]
         voltage_s += metrics["voltage_s"]
         overload_s += metrics["overload_s"]
@@ -48,7 +67,7 @@ def replay_window(
         overload_s=overload_s,
         vpeak=peak,
         opeak=overload_peak,
-        issued=issued_count,
+        **(outcomes if count_outcomes else {"issued": outcomes["issued"]}),
         ms_p50=np.median(delays),
         ms_p95=np.quantile(delays, 0.95),
     )
