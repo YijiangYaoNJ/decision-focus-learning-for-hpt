@@ -28,3 +28,8 @@ if (
 def sha(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+# Physical outcomes of the shared-port study, in protocol order.
+RISK = ["voltage_s", "voltage_area", "overload_s", "overload_peak"]
+SCORES = RISK + ["kwh"]

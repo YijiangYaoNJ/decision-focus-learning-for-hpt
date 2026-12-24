@@ -1,0 +1,23 @@
+{
+  "multistep": true,
+  "discount": 0.7,
+  "carry_risk": 0.25,
+  "dual_rate": 0.08,
+  "tail_fraction": 0.125,
+  "split_slack": [
+    [
+      800,
+      180,
+      800
+    ],
+    [
+      18,
+      3,
+      20
+    ]
+  ],
+  "local_weight": 0.5,
+  "train_arms": [
+    "S14"
+  ]
+}

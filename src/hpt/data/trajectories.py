@@ -67,18 +67,18 @@ def study_data():
     return data
 
 
-def make_index(pv, slot0):
+def make_index(pv, slot0, cycles=CYCLES):
     samples = (
         np.lib.stride_tricks.sliding_window_view(pv, 16, axis=0)[::5]
         .swapaxes(1, 2)
         .copy()
     )
-    assert samples.shape == (CYCLES, 16, 6)
+    assert samples.shape == (cycles, 16, 6)
     return dict(
         past=samples[:, :11],
         truth=samples[:, 10:15],
         target=samples[:, 11:16],
-        slot=slot0 + np.arange(CYCLES) * 5 // 900,
+        slot=slot0 + np.arange(cycles) * 5 // 900,
     )
 
 
@@ -97,8 +97,12 @@ class Trajectory:
     @classmethod
     def from_archive(cls, archive, key, slot, model, forecaster):
         return cls(
-            archive[key + "_pv"], slot, archive[key + "_taps"],
-            archive[key + "_initial"], model, forecaster,
+            archive[key + "_pv"],
+            slot,
+            archive[key + "_taps"],
+            archive[key + "_initial"],
+            model,
+            forecaster,
         )
 
     def plant(self, i):
@@ -137,7 +141,9 @@ class ExpandedTrainingSet:
                     yield d, key, d.d["old"][key[0]].copy()
                 else:
                     r = self.rows.loc[key]
-                    data = Trajectory.from_archive(z, key, int(r.slot), d.model, self.ref_net)
+                    data = Trajectory.from_archive(
+                        z, key, int(r.slot), d.model, self.ref_net
+                    )
                     yield data, range(CYCLES), data.initial.copy()
 
 

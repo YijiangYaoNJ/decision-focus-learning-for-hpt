@@ -1,7 +1,6 @@
 """Public entry points for the locked IEEE123 six-HPT comparison."""
 
 import argparse
-import hashlib
 import json
 import os
 import subprocess
@@ -10,17 +9,17 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))
-from hpt.config import REFERENCE, SPEC
+from hpt import study
+from hpt.config import REFERENCE, SPEC, sha
 from hpt.config import RUNS as WORK
 
 
 def verify():
-    for line in (ROOT / "checksums.sha256").read_text().splitlines():
-        expected, name = line.split("  ", 1)
-        with (ROOT / name).open("rb") as stream:
-            actual = hashlib.file_digest(stream, "sha256").hexdigest()
-        if actual != expected:
-            raise ValueError(f"Checksum mismatch: {name}")
+    for manifest in ("checksums.sha256", "coordination.sha256"):
+        for line in (ROOT / manifest).read_text().splitlines():
+            expected, name = line.split("  ", 1)
+            if sha(ROOT / name) != expected:
+                raise ValueError(f"Checksum mismatch: {name}")
     import pandas as pd
 
     from hpt.evaluation import tables as results
@@ -35,7 +34,10 @@ def verify():
             rtol=1e-9,
             atol=1e-10,
         )
-    print("Verified the released artifacts and regenerated all ten result tables.")
+    from hpt.evaluation.report import archived
+
+    archived(WORK / "coordination" / "tables")
+    print("Verified legacy tables and coordination panels.")
 
 
 def replay(args):
@@ -105,7 +107,7 @@ def main():
         "replay", help="Issue commands with a released checkpoint on a test split"
     )
     rep.add_argument("--arm", choices=SPEC["arms"], default="joint")
-    rep.add_argument("--seed", type=int, choices=SPEC["seeds"], default=11)
+    rep.add_argument("--seed", type=int)
     rep.add_argument(
         "--split", choices=("test_may", "test_september"), default="test_may"
     )
@@ -116,7 +118,20 @@ def main():
         "train", help="Run all paired arms and validation-based stopping on Linux/CUDA"
     )
     training.add_argument("--gpus", type=int, nargs="+", required=True)
+    study.configure(subs, rep, training)
     args = parser.parse_args()
+    if args.command == "replay" and args.method and not args.config:
+        args.config = "comparison"
+    if args.command in ("prepare", "evaluate", "report") or getattr(
+        args, "config", None
+    ):
+        return study.run(args, parser)
+    if args.command == "replay":
+        args.seed = 11 if args.seed is None else args.seed
+        if args.seed not in SPEC["seeds"]:
+            parser.error("Unknown original experiment seed")
+    elif args.command == "train" and (args.seed is not None or args.smoke):
+        parser.error("Use --config s12, s13 or s14 with --seed or --smoke")
     if args.command == "baselines-joint":
         from hpt.evaluation.classical import replay_joint
 

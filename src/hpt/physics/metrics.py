@@ -41,7 +41,7 @@ def metrics(model, state, slot, scenario, arm, ratings):
         else:
             main.append(np.max(abs(terminals * current.conj())) / (1000 * ratings[j]))
     port = state["ports"].max() if "ports" in state else 0.0
-    return dict(
+    row = dict(
         scenario=scenario,
         arm=arm,
         slot=slot,
@@ -62,20 +62,32 @@ def metrics(model, state, slot, scenario, arm, ratings):
         heat_kw=state["heat_kw"],
         loss_kw=state["loss_kw"],
     )
-
-
-def measure(model, plant, a, power, mode):
-    try:
-        state = model.solve(
-            plant.slot,
-            a,
-            "high",
-            plant.taps,
-            generation_kw=power,
-            tolerance=1e-8,
-            max_iterations=250,
+    if "phase_leg_util" in state:
+        old_limit = max(max(main), state["port_kva_util"].max())
+        row.update(
+            kva_winding_util=old_limit,
+            overload_kva_winding=bool(old_limit > 1 + 1e-7),
+            phase_leg_util=state["phase_leg_util"].max(),
+            neutral_util=state["neutral_util"].max(),
         )
-    except ArithmeticError:
+    return row
+
+
+def measure(model, plant, a, power, mode, *, first_failed=False):
+    if not first_failed:
+        try:
+            state = model.solve(
+                plant.slot,
+                a,
+                "high",
+                plant.taps,
+                generation_kw=power,
+                tolerance=1e-8,
+                max_iterations=250,
+            )
+        except ArithmeticError:
+            first_failed = True
+    if first_failed:
         state = model.solve(
             plant.slot,
             a,

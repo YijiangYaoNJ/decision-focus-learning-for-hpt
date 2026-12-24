@@ -33,6 +33,11 @@ def local_features(plant, old, past):
         tolerance=1e-8,
         max_iterations=1500,
     )
+    return local_from_state(m, old, state)
+
+
+def local_from_state(m, old, state):
+    """Encode a solved operating point without repeating its AC calculation."""
     v = state["v"][m.secondary]
     pu = np.abs(v) / m.bases[m.secondary]
     pu[0] = np.abs(v[0] - np.roll(v[0], -1)) / 480

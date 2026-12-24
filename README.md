@@ -1,5 +1,38 @@
 # Decision-focused learning for six hybrid power transformers
 
+Two experiments share one Python package and one entry point. Start with the archived results on any CPU. Replaying a controller and training a new checkpoint are separate operations.
+
+| Study | Learned component | Evidence | Guide |
+|---|---|---|---|
+| **Shared-port coordination (S9, S11–S14)** | Graph-based operating limits inside a 54-variable conic dispatcher, with a frozen PV forecast | Five seeds, 138 development dates, 20 and 90 min | [Reproduce](docs/coordination.md) · [Results and limitations](docs/coordination-results.md) |
+| **Original forecast/actor DFL** | PV forecaster and neural policy | Three arms, nine selected checkpoints, 774 test records | [Original study](#original-forecast-and-actor-study) · [Classical controllers](docs/classical-baselines.md) |
+
+```bash
+# Python 3.11 or 3.12, from a fresh checkout
+python -m pip install numpy==1.26.4 pandas==2.2.3
+python run.py verify
+python run.py report
+```
+
+**What changed in S14?** Physical and risk constraints have separate relaxation costs. Compared with S13, the worst observed overload fell from 8.97% to 5.38% over 90 minutes, but average overload duration rose from 1.55 to 8.94 seconds. No S14 seed passed all four 20-minute thresholds. These dates were used for development. Do not pool them with the original test sets.
+
+```mermaid
+flowchart LR
+    H[PV history] --> F[Frozen TCN and residual scenarios]
+    F --> L[Graph model of equipment limits]
+    A[AC state and previous command] --> L
+    A --> C[Joint conic dispatch]
+    L --> C
+    C --> T[Timed 54-value command]
+    T --> R[Three-phase AC replay]
+    D[Observed PV and load] --> R
+    R -. offline AC and dispatch derivatives .-> L
+```
+
+Use [run.py](run.py) for both studies. New research belongs in [src/hpt](src/hpt), with settings in [configs](configs) and outputs under ignored `runs/`. A fresh checkout has the processed inputs and model weights. No private workspace, remote login or model download is needed.
+
+## Original forecast and actor study
+
 Can a five-second solar forecast improve voltage control when the forecast model learns from the actions that six hybrid power transformers (HPTs) actually issue? This repository releases the three-arm, three-seed experiment on a modified unbalanced IEEE 123-bus feeder. It includes the processed trajectories, the feeder used for replay, model initializations, nine validation-selected checkpoints and all 774 test-window records.
 
 **Main finding.** On 30 September dates, joint decision-focused learning (DFL) saved 0.313 kWh and reduced voltage violations by 100.3 seconds per 90-minute window relative to continuing mean squared error (MSE) training. Compared with freezing the forecaster, joint DFL used 0.103 kWh more per window. These comparisons describe the selected operating points. Energy savings at matched voltage risk remain an open question.
