@@ -33,3 +33,12 @@ def sha(path):
 # Physical outcomes of the shared-port study, in protocol order.
 RISK = ["voltage_s", "voltage_area", "overload_s", "overload_peak"]
 SCORES = RISK + ["kwh"]
+
+VERSIONS = ("s12", "s13", "s14")
+LEARNED = ("S9", "S11", "S12", "S13", "S14")
+PANELS = {
+    "comparison": ["S12", "S13", "EnhancedSOCP", "S14"],
+    "s12-panel": ["S9", "S11", "S12", "QP"],
+    "s12-p0": ["S12", "AnalyticSOCP", "MarginQP", "ACOPF"],
+    "s13-panel": ["S12", "S13", "EnhancedSOCP", "FirstIPOPT"],
+}

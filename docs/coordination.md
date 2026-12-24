@@ -5,6 +5,16 @@ This study learns how to constrain a joint dispatch. The original [forecast/acto
 ## 1. Inspect the archived evidence
 
 ```bash
+git clone --depth 1 https://github.com/YijiangYaoNJ/decision-focus-learning-for-hpt.git
+cd decision-focus-learning-for-hpt
+git rev-parse HEAD
+python3.12 -m venv .venv
+source .venv/bin/activate
+```
+
+Record the commit printed above. No submodules, Git LFS, other checkout, or external data path is required. Only the optional [original migration audit](migration.md) compares two checkouts. Its historical fixtures are never imported by S14.
+
+```bash
 python -m pip install numpy==1.26.4 pandas==2.2.3
 python run.py verify
 python run.py report
@@ -25,6 +35,8 @@ python run.py replay --config s14 --seed 11 --windows 1 --cycles 240
 python run.py evaluate --method EnhancedSOCP --date 20100319_57600 --cycles 240
 ```
 
+For the first S14 window above (`20100319_57600`), the archive records 15.691099 kWh, zero voltage-violation seconds and zero overload seconds. This is a pipeline check, not evidence about stressed conditions. The unit tests also exercise archived high-overload states with a fixed release second. A live replay measures elapsed time, so crossing a whole-second deadline can change the trajectory.
+
 `--date` takes a manifest ID. `--windows N` takes the first N dates in manifest order. The default is all 138 windows, all five seeds for learned methods, and 1,080 five-second cycles. Start small. A full S14 comparison comprises 2,208 trajectories or 2,384,640 timed decisions. Each replay writes a fresh folder under `runs/coordination/replay/`. Use `python run.py report --input runs/coordination/replay/<run-id>/windows.csv` to summarize it.
 
 | Reproduce | Command | Included methods |
@@ -43,7 +55,9 @@ Each fresh NPZ contains one row per cycle. `actions` is the retained command, `c
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pip install torch==2.3.1 --index-url https://download.pytorch.org/whl/cu121
+python -m pip install torch==2.3.1+cu121 --index-url https://download.pytorch.org/whl/cu121
+python -m pip check
+python -c "import torch; assert torch.cuda.is_available(), 'CUDA device required for training'"
 python run.py prepare --windows 1
 python run.py train --config s14 --seed 11 --gpus 0 --smoke
 python run.py replay --config s14 --seed 11 --checkpoint runs/coordination/smoke/s14/S14_11/e1.pt --windows 1 --cycles 2

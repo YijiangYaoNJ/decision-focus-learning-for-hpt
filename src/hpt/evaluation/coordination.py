@@ -7,18 +7,18 @@ import numpy as np
 import pandas as pd
 import torch
 
-from hpt.config import SCORES
+from hpt.config import LEARNED, PANELS
 from hpt.control.clock import applied_cycle, select_release
 from hpt.control.dispatch import dispatch_region, model, weather
 from hpt.control.optimizers import classical_offer, local_droop, sequential_point
 from hpt.data.panel import (
-    LEARNED,
     TRADITIONAL,
     Window,
     context,
     dates,
     settings,
 )
+from hpt.evaluation.report import aggregate
 from hpt.forecasting.solar import tensor
 from hpt.physics.metrics import phase_power
 from hpt.physics.power_flow import ProposalPowerFlow, Snapshot
@@ -147,19 +147,26 @@ def replay_job(job):
     ]
 
 
-def score(arm, seed, key, val, codes):
+def physical_totals(val):
+    """Sum duration, excursion and energy. Peak is the worst second."""
     sums = val[:, :5].sum(0)
+    return dict(
+        voltage_s=sums[0],
+        voltage_area=sums[1],
+        overload_s=sums[2],
+        overload_peak=val[:, 3].max(),
+        kwh=sums[4] / 1000,
+    )
+
+
+def score(arm, seed, key, val, codes):
     return dict(
         method=arm,
         seed=seed,
         window=key,
         date=key[:8],
         cycles=len(val),
-        voltage_s=sums[0],
-        voltage_area=sums[1],
-        overload_s=sums[2],
-        overload_peak=val[:, 3].max(),
-        kwh=sums[4] / 1000,
+        **physical_totals(val),
         median_ms=1000 * np.median(val[:, 5]),
         p95_ms=1000 * np.quantile(val[:, 5], 0.95),
         held=int((val[:, 7] == 0).sum()),
@@ -171,14 +178,8 @@ def score(arm, seed, key, val, codes):
 
 
 def evaluate(args, folder, pool):
-    panels = {
-        "comparison": ["S12", "S13", "EnhancedSOCP", "S14"],
-        "s12-panel": ["S9", "S11", "S12", "QP"],
-        "s12-p0": ["S12", "AnalyticSOCP", "MarginQP", "ACOPF"],
-        "s13-panel": ["S12", "S13", "EnhancedSOCP", "FirstIPOPT"],
-    }
     methods = (
-        [args.method] if args.method else panels.get(args.config, [args.config.upper()])
+        [args.method] if args.method else PANELS.get(args.config, [args.config.upper()])
     )
     if args.checkpoint and (
         len(methods) != 1 or methods[0] not in LEARNED or not args.seed
@@ -205,8 +206,4 @@ def evaluate(args, folder, pool):
             print(f"Replayed {i}/{len(jobs)}", flush=True)
     df = pd.DataFrame(rows)
     df.to_csv(folder / "windows.csv", index=False)
-    print(
-        df[df.cycles == args.cycles]
-        .groupby("method")
-        .agg({k: "max" if k == "overload_peak" else "mean" for k in SCORES})
-    )
+    print(aggregate(df[df.cycles == args.cycles]).to_string(index=False))

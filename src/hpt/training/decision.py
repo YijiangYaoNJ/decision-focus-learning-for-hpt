@@ -11,8 +11,8 @@ from hpt.control.dispatch import _solve_region, features, weather
 from hpt.control.region_risk import EQUIPMENT
 from hpt.data.panel import (
     INPUTS,
+    observations,
 )
-from hpt.data.trajectories import make_index
 from hpt.evaluation.coordination import TOL
 from hpt.forecasting.solar import tensor
 from hpt.physics.metrics import phase_power
@@ -182,12 +182,9 @@ def port_batch(pair, db, ids):
 def continuation_inputs(db, training, fore):
     """Index only the training prefix. Later histories become visible at their own decisions."""
     past, actual, slots = [], [], []
-    manifest = pd.read_csv(INPUTS / "manifest.csv").set_index("id")
     with np.load(INPUTS / "train.npz") as archive:
         for j, key in enumerate(training):
-            row = manifest.loc[key]
-            assert row.split == "train"
-            day = make_index(archive[key + "_pv"], int(row.slot), 240)
+            day = observations(archive, key, "train")
             ids = db["idx"][48 * j : 48 * (j + 1)]
             np.testing.assert_allclose(
                 day["target"][ids], db["actual"][48 * j : 48 * (j + 1)], atol=1e-7

@@ -16,7 +16,12 @@ from hpt.data.panel import (
     settings,
     summarize_days,
 )
-from hpt.evaluation.coordination import _check_clock, replay_cycles
+from hpt.evaluation.coordination import (
+    _check_clock,
+    physical_totals,
+    replay_cycles,
+    score,
+)
 from hpt.training.labels import dataset, training_geometry
 
 
@@ -33,7 +38,7 @@ def best_epoch(history):
 
 @torch.no_grad()
 def _monitor_date(job):
-    root, cfg, seed, path, key = job
+    cfg, seed, path, key = job
     plant, fore = context()
     w = Window(key, plant, "validation")
     net = model(cfg["train_arms"][0], seed, "initial")
@@ -45,15 +50,12 @@ def _monitor_date(job):
     )
     val = np.asarray(val)
     _check_clock(val, np.asarray(u), status, 240)
+    row = score(cfg["train_arms"][0], seed, key, val, status)
     return dict(
         window=key,
-        voltage_s=val[:, 0].sum(),
-        voltage_area=val[:, 1].sum(),
-        overload_s=val[:, 2].sum(),
-        overload_peak=val[:, 3].max(),
-        kwh=val[:, 4].sum() / 1000,
-        timeouts=int((val[:, 5] >= 5).sum()),
-        errors=sum(str(s).startswith(("AC failed", "ArithmeticError")) for s in status),
+        **{k: row[k] for k in SCORES},
+        timeouts=row["timeouts"],
+        errors=row["solver_errors"],
     )
 
 
@@ -61,7 +63,7 @@ def _closed_selection(pool, root, cfg, seed, monitor, epoch, net):
     dest = root / f"{cfg['train_arms'][0]}_{seed}"
     path = dest / "validation_weights.tmp"
     torch.save(net.state_dict(), path)
-    days = list(pool.map(_monitor_date, [(root, cfg, seed, path, k) for k in monitor]))
+    days = list(pool.map(_monitor_date, [(cfg, seed, path, k) for k in monitor]))
     assert len(set(d["window"] for d in days)) == len(monitor)
     table = pd.DataFrame(days)
     table.to_csv(dest / f"validation_{epoch}.csv", index=False)
@@ -78,7 +80,7 @@ def _closed_selection(pool, root, cfg, seed, monitor, epoch, net):
 
 
 @torch.no_grad()
-def continuous_probe(root, cfg, monitor, net, dv):
+def continuous_probe(cfg, monitor, net, dv):
     plant, fore = context()
     bundles = (*net, weather())
     # Fixed short sequential segments, independent of the trained policy.
@@ -101,22 +103,17 @@ def continuous_probe(root, cfg, monitor, net, dv):
                 if label.startswith("stress")
                 else (z[key + "_prefix"][start - 1] if start else w.initial)
             )
-        arm = (
-            cfg["train_arms"][0]
-            if cfg.get("coordination")
-            else "S11"
-            if cfg.get("current_envelope")
-            else "DFL"
-        )
+        arm = cfg["train_arms"][0]
         val = np.array(
             replay_cycles(w, fore, bundles, arm, cfg, old, range(start, start + 12))[0]
         )
+        totals = physical_totals(val)
         out.update(
             {
-                label + "_" + name: float(v)
+                label + "_" + name: float(totals[v])
                 for name, v in zip(
                     ("voltage", "area", "overload", "peak", "kwh"),
-                    [*val[:, :3].sum(0), val[:, 3].max(), val[:, 4].sum() / 1000],
+                    SCORES,
                 )
             }
         )
@@ -286,7 +283,7 @@ def fit(version, seed, device, pool, root, *, smoke=False):
         if pool is not None:
             row.update(_closed_selection(pool, root, cfg, seed, monitor, e, net))
             print("Validation", seed, e, row["loop_ratio"], row["loop_kwh"], flush=True)
-        row.update(continuous_probe(root, cfg, monitor, net, dv))
+        row.update(continuous_probe(cfg, monitor, net, dv))
         assert all(np.isfinite(v) for k, v in row.items() if k != "method")
         history.append(row)
         updates.extend(steps)

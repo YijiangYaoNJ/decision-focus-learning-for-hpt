@@ -1,9 +1,8 @@
-"""Common first/anytime feasible-command search for the two AC-OPF backends."""
+"""Common first/anytime feasible-command search for both IPOPT release policies."""
 
 from time import perf_counter
 
 import numpy as np
-from scipy.optimize import minimize
 
 from .clock import CHANGE, PERIOD
 
@@ -14,169 +13,7 @@ class StopSolve(Exception):
     pass
 
 
-class MarginProblem:
-    def __init__(
-        self,
-        plant,
-        old,
-        powers,
-        weights,
-        proxy,
-        certify,
-        t0,
-        *,
-        anytime=False,
-        step_limit=0.25,
-    ):
-        self.step_limit = step_limit
-        self.plant, self.old, self.powers, self.weights, self.certify = (
-            plant,
-            old,
-            powers,
-            weights,
-            certify,
-        )
-        self.proxy = proxy
-        self.t0 = t0
-        self.first = self.changed = np.nan
-        self.command = old
-        self.x = self.data = self.dx = self.j = None
-        self.nvalue = self.njac = 0
-        self.anytime = anytime
-        self.best_kw, self.best_s, self.first_kw = np.inf, np.nan, np.nan
-        # The external 5 s clock always includes driver teardown and forecast.
-        self.limit = LIMIT - 0.2 if anytime else LIMIT
-
-    def check(self):
-        if (
-            not self.anytime and np.isfinite(self.changed)
-        ) or perf_counter() - self.t0 >= self.limit:
-            raise StopSolve()
-
-    def evaluate(self, x):
-        self.check()
-        if self.x is None or not np.array_equal(x, self.x):
-            self.data = self.proxy.evaluate(x, self.powers)
-            self.nvalue += 1
-            self.x = x.copy()
-            if (
-                self.data[:, 1:].min() >= 0
-                and np.max(abs(x - self.old)) <= self.step_limit + 1.0e-9
-                and np.max(abs(x)) <= 1.000000001
-                and self.certify(x)
-            ):
-                duration = perf_counter() - self.t0
-                if duration < self.limit:
-                    if not np.isfinite(self.first):
-                        self.first = duration
-                    kw = float(self.weights @ self.data[:, 0])
-                    if self.anytime and kw < self.best_kw:
-                        self.command, self.best_kw, self.best_s = x.copy(), kw, duration
-                    if np.max(abs(x - self.old)) > CHANGE:
-                        if not np.isfinite(self.changed):
-                            self.changed, self.first_kw = duration, kw
-                        if not self.anytime:
-                            self.command, self.best_kw, self.best_s = (
-                                x.copy(),
-                                kw,
-                                duration,
-                            )
-                            raise StopSolve()
-        return self.data
-
-    def derivatives(self, x):
-        self.evaluate(x)
-        if self.dx is None or not np.array_equal(x, self.dx):
-            parts = []
-            for i, p in enumerate(self.powers):
-                self.check()
-                start = self.proxy.voltages[:, i] if self.anytime else None
-                parts.append(self.plant.jac(x, p, start))
-            self.j = np.stack(parts)
-            self.dx = x.copy()
-            self.njac += 1
-        return self.j
-
-    def objective(self, x):
-        return float(self.weights @ self.evaluate(x)[:, 0])
-
-    def gradient(self, x):
-        return self.weights @ self.derivatives(x)[:, 0, :]
-
-    def constraints(self, x):
-        return self.evaluate(x)[:, 1:].ravel()
-
-    def jacobian(self, x):
-        return self.derivatives(x)[:, 1:, :].reshape(-1, 54).ravel()
-
-    def intermediate(self, *args):
-        return perf_counter() - self.t0 < self.limit and (
-            self.anytime or not np.isfinite(self.changed)
-        )
-
-    def solve(self, kind):
-        lo = np.maximum(-1.0, self.old - self.step_limit)
-        hi = np.minimum(1.0, self.old + self.step_limit)
-        status = "stopped"
-        try:
-            initial = self.constraints(self.old)
-            # Identical explicit scenario inequalities and AC finite differences.
-            if kind == "IPOPT":
-                from .ipopt_backend import solve
-
-                options = dict(
-                    print_level=0,
-                    sb="yes",
-                    max_iter=45,
-                    hessian_approximation="limited-memory",
-                    tol=1e-4,
-                    bound_relax_factor=0.0,
-                    bound_push=1e-9,
-                    bound_frac=1e-9,
-                    max_wall_time=self.limit,
-                )
-                end, status = solve(
-                    self,
-                    self.old,
-                    lo,
-                    hi,
-                    np.full(len(initial), 2e-5),
-                    np.full(len(initial), 1e19),
-                    options,
-                )
-                self.evaluate(end)
-            else:
-                sol = minimize(
-                    self.objective,
-                    self.old,
-                    jac=self.gradient,
-                    method="SLSQP",
-                    bounds=list(zip(lo, hi)),
-                    constraints=[
-                        dict(
-                            type="ineq",
-                            fun=lambda x: self.constraints(x) - 2e-5,
-                            jac=lambda x: self.jacobian(x).reshape(-1, 54),
-                        )
-                    ],
-                    options=dict(maxiter=45, ftol=1e-4),
-                )
-                status = str(sol.message)
-                self.evaluate(sol.x)
-        except StopSolve:
-            status = (
-                "budget"
-                if self.anytime
-                else ("issued" if np.isfinite(self.changed) else "deadline")
-            )
-        except ArithmeticError:
-            if not self.anytime:
-                raise
-            status = "ArithmeticError"
-        return status
-
-
-class ScenarioOPF(MarginProblem):
+class ScenarioOPF:
     """Full nonlinear AC constraints with row generation under the dispatch clock.
 
     Every IPOPT trial is evaluated on every distinct second. Only the
@@ -190,22 +27,29 @@ class ScenarioOPF(MarginProblem):
     def __init__(self, plant, old, powers, margin, started, *, first_new=False):
         unique, inv = np.unique(powers, axis=0, return_inverse=True)
         weights = np.bincount(inv.ravel()[:6], minlength=len(unique)) / 6.0
-        super().__init__(
-            plant,
-            old,
-            unique,
-            weights,
-            self,
-            lambda _: True,
-            started,
-            anytime=True,
-            step_limit=2.0,
-        )
+        self.plant, self.old, self.powers, self.weights = plant, old, unique, weights
+        self.t0 = started
+        self.limit = LIMIT - 0.2  # allow for solver teardown within the 5 s clock
+        self.first = self.changed = self.best_s = np.nan
+        self.best_kw = np.inf
+        self.command = old
+        self.x = None
+        self.nvalue = self.njac = 0
         self.margin = margin
         self.first_new = first_new
         self.nominal = np.flatnonzero(weights)
         self.cache = {}
         self.disk_path = int(inv.ravel()[0])
+
+    def check(self):
+        if perf_counter() - self.t0 >= self.limit:
+            raise StopSolve()
+
+    def intermediate(self, *args):
+        return perf_counter() - self.t0 < self.limit
+
+    def objective(self, x):
+        return float(self.weights @ self.evaluate(x)[:, 0])
 
     def evaluate(self, x):
         self.check()

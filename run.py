@@ -106,11 +106,9 @@ def main():
     rep = subs.add_parser(
         "replay", help="Issue commands with a released checkpoint on a test split"
     )
-    rep.add_argument("--arm", choices=SPEC["arms"], default="joint")
+    rep.add_argument("--arm", choices=SPEC["arms"])
     rep.add_argument("--seed", type=int)
-    rep.add_argument(
-        "--split", choices=("test_may", "test_september"), default="test_may"
-    )
+    rep.add_argument("--split", choices=("test_may", "test_september"))
     rep.add_argument(
         "--windows", type=int, help="Optional positive limit, in manifest order"
     )
@@ -120,8 +118,22 @@ def main():
     training.add_argument("--gpus", type=int, nargs="+", required=True)
     study.configure(subs, rep, training)
     args = parser.parse_args()
-    if args.command == "replay" and args.method and not args.config:
-        args.config = "comparison"
+    if args.command == "replay":
+        if args.method and not args.config:
+            args.config = "comparison"
+        if args.config and (args.arm or args.split):
+            parser.error("--arm and --split are for the original replay only")
+        if not args.config:
+            if (
+                args.checkpoint
+                or args.date
+                or args.role != "selected"
+                or args.cycles != 1080
+                or args.workers != 1
+            ):
+                parser.error("Use --config or --method to replay a coordination study")
+            args.arm = args.arm or "joint"
+            args.split = args.split or "test_may"
     if args.command in ("prepare", "evaluate", "report") or getattr(
         args, "config", None
     ):

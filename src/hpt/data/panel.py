@@ -5,18 +5,12 @@ from functools import lru_cache
 
 import numpy as np
 import pandas as pd
-import torch
 
-from hpt.config import CHECKPOINTS, DATA, RISK, ROOT, RUNS, SCORES
-from hpt.data.trajectories import make_index
-from hpt.forecasting.solar import build_pv
-from hpt.physics.ieee123 import plant_model
-from hpt.physics.power_flow import BatchAC
+from hpt.config import CHECKPOINTS, DATA, RISK, ROOT, RUNS, SCORES, VERSIONS
 
 INPUTS = DATA / "coordination"
 WEIGHTS = CHECKPOINTS / "coordination"
 WORK = RUNS / "coordination"
-LEARNED = ("S9", "S11", "S12", "S13", "S14")
 TRADITIONAL = (
     "Droop",
     "Sensitivity",
@@ -33,7 +27,7 @@ def settings(version="s14"):
     def load(name):
         return json.loads((ROOT / "configs" / (name + ".json")).read_text())
 
-    if version.lower() not in ("s12", "s13", "s14"):
+    if version.lower() not in VERSIONS:
         raise ValueError(version)
     return load("coordination") | load(version.lower())
 
@@ -58,6 +52,11 @@ def dates(split):
 
 @lru_cache(1)
 def context():
+    import torch
+
+    from hpt.forecasting.solar import build_pv
+    from hpt.physics.ieee123 import plant_model
+
     torch.set_num_threads(1)
     net = build_pv("tcn")
     net.load_state_dict(
@@ -66,22 +65,30 @@ def context():
     return plant_model("G3"), net.eval()
 
 
+def observations(archive, key, split):
+    from hpt.data.trajectories import make_index
+
+    row = manifest().loc[key]
+    if row.split != split:
+        raise ValueError(f"{key} is not a {split} window")
+    return make_index(
+        archive[key + "_pv"], int(row.slot), 240 if split == "train" else 1080
+    )
+
+
 class Window:
     def __init__(self, key, model, split):
-        row = manifest().loc[key]
-        if row.split != split:
-            raise ValueError(f"{key} is not a {split} window")
         self.key = key
         with np.load(INPUTS / (split + ".npz")) as archive:
-            self.data = make_index(
-                archive[key + "_pv"], int(row.slot), 240 if split == "train" else 1080
-            )
+            self.data = observations(archive, key, split)
             self.taps = tuple(archive[key + "_taps"])
             self.initial = archive[key + "_initial"].astype(float)
         self.model = model
         self.frames = {}
 
     def frame(self, i):
+        from hpt.physics.power_flow import BatchAC
+
         slot = int(self.data["slot"][i])
         if slot not in self.frames:
             self.frames[slot] = BatchAC(self.model, slot, self.taps)

@@ -29,7 +29,7 @@ flowchart LR
     R -. offline AC and dispatch derivatives .-> L
 ```
 
-Use [run.py](run.py) for both studies. New research belongs in [src/hpt](src/hpt), with settings in [configs](configs) and outputs under ignored `runs/`. A fresh checkout has the processed inputs and model weights. No private workspace, remote login or model download is needed.
+Use [run.py](run.py) for both studies. New research belongs in [src/hpt](src/hpt), with settings in [configs](configs) and outputs under ignored `runs/`. A fresh checkout has the processed inputs and model weights. Use `python run.py replay --config s14 --seed 11 --windows 1 --cycles 240` after [installing the replay dependencies](docs/coordination.md). Omitting both `--config` and `--method` selects the original forecast/actor experiment. No private workspace, remote login or model download is needed.
 
 ## Original forecast and actor study
 

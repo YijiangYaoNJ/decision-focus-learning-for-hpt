@@ -6,9 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
-from hpt.config import RUNS
-
-VERSIONS = ("s12", "s13", "s14")
+from hpt.config import LEARNED, PANELS, RUNS, VERSIONS
 
 
 def configure(subs, replay, training):
@@ -31,7 +29,7 @@ def configure(subs, replay, training):
     for cmd in (evaluate, replay):
         cmd.add_argument(
             "--config",
-            choices=(*VERSIONS, "comparison", "s12-panel", "s12-p0", "s13-panel"),
+            choices=(*VERSIONS, *PANELS),
             default="comparison" if cmd is evaluate else None,
         )
         cmd.add_argument(
@@ -78,7 +76,7 @@ def run(args, parser):
             result = archived(work / "tables", args.plot)
         print(result.to_string(index=False))
         return
-    from hpt.data.panel import LEARNED, TRADITIONAL, dates, settings
+    from hpt.data.panel import TRADITIONAL, dates, settings
 
     seeds = settings()["seeds"]
     if getattr(args, "seed", None) is not None:
@@ -127,6 +125,14 @@ def run(args, parser):
                 parser.error(f"Choose from {LEARNED + TRADITIONAL}")
             if not 1 <= args.cycles <= 1080:
                 parser.error("Use 1 to 1080 cycles")
+            if (
+                args.method
+                and args.config in VERSIONS
+                and args.method != args.config.upper()
+            ):
+                parser.error("Use a matching method and configuration")
+            if args.checkpoint and args.role != "selected":
+                parser.error("--checkpoint replaces the published model. Omit --role.")
             target = args.method or args.config.upper()
             if args.role != "selected" and not (
                 target == "S14" or (target in ("S12", "S13") and args.role == "initial")

@@ -1,12 +1,11 @@
 """Rebuild the four archived comparisons without installing a solver or PyTorch."""
 
-import json
-
 import numpy as np
 import pandas as pd
 
-from hpt.config import RISK, ROOT
+from hpt.config import LEARNED, PANELS, RISK, ROOT
 from hpt.config import SCORES as METRICS
+from hpt.data.panel import dates, settings
 
 FILES = ROOT / "results/coordination"
 
@@ -49,17 +48,23 @@ def paired(rows):
 
 def archived(output, plot=False):
     output.mkdir(exist_ok=True, parents=True)
-    cfg = json.loads((ROOT / "configs/coordination.json").read_text())
-    manifest = pd.read_csv(ROOT / "data/coordination/manifest.csv")
-    expected = set(manifest.loc[manifest.split == "validation", "id"])
-    if len(expected) != 138 or len(manifest) != 589:
-        raise ValueError("Split changed")
+    cfg = settings()
+    expected = set(dates("validation"))
     panels = []
-    for panel in ("s12", "s12_p0", "s13", "s14"):
+    for panel, preset in (
+        ("s12", "s12-panel"),
+        ("s12_p0", "s12-p0"),
+        ("s13", "s13-panel"),
+        ("s14", "comparison"),
+    ):
         folder = FILES / panel
         if panel != "s12_p0":
             curves = pd.read_csv(folder / "curves.csv")
             updates = pd.read_csv(folder / "updates_mean.csv")
+            if set(curves.seed) != set(cfg["seeds"]) or set(updates.seed) != set(
+                cfg["seeds"]
+            ):
+                raise ValueError(f"Incomplete training histories for {panel}")
             if not (updates.steps == 170).all():
                 raise ValueError("Missing updates")
             for seed in cfg["seeds"]:
@@ -89,14 +94,12 @@ def archived(output, plot=False):
                         ref.loc[ref.method == "S14", cols].reset_index(drop=True),
                     )
                     rows = rows.loc[rows.method == "last"].assign(method="S14")
+                if set(rows.method) != ({"S14"} if label else set(PANELS[preset])):
+                    raise ValueError(f"Incomplete method list for {panel}")
                 if not rows.cycles.eq(cycles).all():
                     raise ValueError("Wrong replay horizon")
                 for method, group in rows.groupby("method"):
-                    seeds = (
-                        cfg["seeds"]
-                        if method in ("S9", "S11", "S12", "S13", "S14")
-                        else [0]
-                    )
+                    seeds = cfg["seeds"] if method in LEARNED else [0]
                     if set(zip(group.seed, group.window)) != {
                         (s, w) for s in seeds for w in expected
                     }:
@@ -107,11 +110,7 @@ def archived(output, plot=False):
                 if panel == "s14" and not label:
                     paired(rows).to_csv(output / f"paired_{cycles}.csv", index=False)
                 if cycles == 240:
-                    scores = (
-                        rows.groupby(["method", "seed"])[RISK]
-                        .agg(["mean"])
-                        .droplevel(1, axis=1)
-                    )
+                    scores = rows.groupby(["method", "seed"])[RISK].mean()
                     scores["overload_peak"] = rows.groupby(
                         ["method", "seed"]
                     ).overload_peak.max()
